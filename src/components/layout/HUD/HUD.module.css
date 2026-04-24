@@ -21,14 +21,19 @@
   color: #fff;
 }
 
+/* Palm-tree SVG icon — invert to white since SVGs default to black */
 .brandIcon {
-  font-size: 1.4rem;
+  width: 28px;
+  height: 28px;
+  filter: invert(1);
+  flex-shrink: 0;
 }
 
 .brandName {
-  font-family: var(--font-display);
+  font-family: var(--font-display); /* Fraunces — lofi retro-organic */
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 800;
+  font-style: italic;
   letter-spacing: -0.02em;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }

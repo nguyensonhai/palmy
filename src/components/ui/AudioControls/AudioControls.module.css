@@ -13,15 +13,24 @@
 .muteBtn {
   background: none;
   border: none;
-  font-size: 1.2rem;
   cursor: pointer;
   padding: 0;
   line-height: 1;
+  display: flex;
+  align-items: center;
   transition: transform 0.15s ease;
 }
 
 .muteBtn:hover {
   transform: scale(1.15);
+}
+
+/* SVG icon rendered via next/image — invert to white on dark background */
+.icon {
+  width: 20px;
+  height: 20px;
+  filter: invert(1);
+  display: block;
 }
 
 .slider {

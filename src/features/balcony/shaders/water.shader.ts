@@ -1,6 +1,8 @@
 /**
  * @file Water Shader
- * Animated water surface with shimmer, wave distortion, and reflection
+ * Implements "Specular Mapping" on a 2D plane: a DirectionalLight (warm orange)
+ * casts animated specular highlights across the ocean surface — the anime shimmer effect.
+ * uTransition blends water colors between theme states.
  */
 
 export const waterVertexShader = /* glsl */ `
@@ -8,50 +10,68 @@ export const waterVertexShader = /* glsl */ `
   uniform float uWaveAmplitude;
   uniform float uWaveSpeed;
 
-  varying vec2 vUv;
+  varying vec2  vUv;
   varying float vElevation;
+  varying vec3  vPosition;
 
   void main() {
-    vUv = uv;
+    vUv       = uv;
+    vPosition = position;
 
-    // ── Vertex displacement for waves ────────────────────────────────────────
-    float wave1 = sin(position.x * 2.0 + uTime * uWaveSpeed) * uWaveAmplitude;
-    float wave2 = sin(position.x * 3.5 + uTime * uWaveSpeed * 0.7 + 1.5) * uWaveAmplitude * 0.5;
-    float elevation = wave1 + wave2;
-    vElevation = elevation;
+    // Two-frequency wave to keep a hand-drawn, 2D-art feel
+    float w1   = sin(position.x * 1.8 + uTime * uWaveSpeed) * uWaveAmplitude;
+    float w2   = sin(position.x * 3.2 + uTime * uWaveSpeed * 0.65 + 1.3) * uWaveAmplitude * 0.45;
+    float elev = w1 + w2;
+    vElevation = elev;
 
-    vec3 displaced = position + vec3(0.0, elevation, 0.0);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position + vec3(0.0, elev, 0.0), 1.0);
   }
 `;
 
 export const waterFragmentShader = /* glsl */ `
+  // ── Uniforms ─────────────────────────────────────────────────────────────────
   uniform float uTime;
-  uniform vec3 uWaterColor;
-  uniform vec3 uReflectionColor;
-  uniform float uShininess;
+  uniform vec3  uWaterColor;        // base ocean tint
+  uniform vec3  uReflectionColor;   // sky/sun reflection tint
+  uniform float uShininess;         // specular exponent
+  uniform vec3  uSunDirection;      // normalised light dir for specular calculation
 
-  varying vec2 vUv;
+  // Theme transition blend (matches GSAP sky transition timing)
+  uniform float uTransition;
+  uniform vec3  uPrevWaterColor;
+  uniform vec3  uPrevReflectionColor;
+
+  varying vec2  vUv;
   varying float vElevation;
+  varying vec3  vPosition;
 
   void main() {
-    // ── Animated UV for shimmer ──────────────────────────────────────────────
-    vec2 shimmerUv = vUv + vec2(
-      sin(vUv.y * 10.0 + uTime * 0.5) * 0.01,
-      cos(vUv.x * 8.0 + uTime * 0.4) * 0.01
+    // ── Blend water colors via GSAP-driven uTransition ────────────────────────
+    vec3 waterCol = mix(uPrevWaterColor,      uWaterColor,      uTransition);
+    vec3 reflCol  = mix(uPrevReflectionColor, uReflectionColor, uTransition);
+
+    // ── UV shimmer distortion (anime-style surface noise) ─────────────────────
+    vec2 shimUv = vUv + vec2(
+      sin(vUv.y * 12.0 + uTime * 0.6) * 0.008,
+      cos(vUv.x * 9.0  + uTime * 0.45) * 0.006
     );
 
-    // ── Water color blend ────────────────────────────────────────────────────
-    float shimmerFactor = (vElevation + 0.1) * 5.0;
-    vec3 waterColor = mix(uWaterColor, uReflectionColor, shimmerFactor * uShininess);
+    // ── Specular highlight — approximate normal from wave elevation gradient ──
+    vec3  fakeNormal = normalize(vec3(-vElevation * 3.0, 1.0, 0.3));
+    float spec       = pow(max(dot(fakeNormal, uSunDirection), 0.0), uShininess);
 
-    // ── Foam highlight at wave crests ────────────────────────────────────────
-    float foam = smoothstep(0.05, 0.08, vElevation);
-    waterColor = mix(waterColor, vec3(1.0), foam * 0.3);
+    // ── Blend base + reflection + specular ────────────────────────────────────
+    float shimmerFactor = (vElevation + uWaveAmplitude) / (uWaveAmplitude * 2.0);
+    vec3  color         = mix(waterCol, reflCol, shimmerFactor * 0.5);
+    color += reflCol * spec * 0.6;
 
-    // ── Edge transparency ────────────────────────────────────────────────────
-    float alpha = 0.85 - smoothstep(0.8, 1.0, vUv.y) * 0.3;
+    // ── Foam at wave crests ───────────────────────────────────────────────────
+    float foam = smoothstep(0.04, 0.07, vElevation);
+    color = mix(color, vec3(1.0), foam * 0.35);
 
-    gl_FragColor = vec4(waterColor, alpha);
+    // ── Edge transparency fade toward horizon ─────────────────────────────────
+    float alpha = 0.88 - smoothstep(0.75, 1.0, vUv.y) * 0.35;
+
+    gl_FragColor = vec4(color, alpha);
   }
 `;

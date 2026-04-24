@@ -1,6 +1,11 @@
 /**
- * @file Sky Shader — Vertex
- * Passes UV coordinates to the fragment shader for sky rendering
+ * @file Sky Shader
+ * Sky gradient driven by theme: horizon color → zenith color.
+ * Golden-hour: #ffcc80 (peach/orange) → #7b1fa2 (soft purple).
+ * Night: deep navy → near-black.
+ *
+ * uTransition [0→1] blends prev and current theme uniforms — driven by GSAP.
+ * Stars twinkle via sin(uTime) as specified.
  */
 
 export const skyVertexShader = /* glsl */ `
@@ -12,58 +17,68 @@ export const skyVertexShader = /* glsl */ `
   }
 `;
 
-/**
- * @file Sky Shader — Fragment
- * Renders a smooth 3-stop gradient sky with sun/moon position and star overlay
- */
 export const skyFragmentShader = /* glsl */ `
+  // ── Uniforms ─────────────────────────────────────────────────────────────────
   uniform float uTime;
-  uniform vec3 uColorTop;
-  uniform vec3 uColorMid;
-  uniform vec3 uColorBottom;
-  uniform vec2 uSunPosition;   // NDC -1..1
-  uniform float uStarIntensity; // 0 = day, 1 = night
-  uniform float uSunRadius;
-  uniform float uGlowRadius;
+
+  // Current theme colors
+  uniform vec3 uColorBottom;  // horizon color  e.g. #ffcc80 (golden) / #0D1B2A (night)
+  uniform vec3 uColorTop;     // zenith color   e.g. #7b1fa2 (golden) / #000008 (night)
+
+  // GSAP drives uTransition: 0 = previous theme fully shown, 1 = new theme fully shown
+  uniform float uTransition;
+  uniform vec3  uPrevColorBottom;
+  uniform vec3  uPrevColorTop;
+
+  // Sun / Moon
+  uniform vec2  uSunPosition;    // NDC -1..1
+  uniform float uSunRadius;      // disc angular size
+  uniform float uGlowRadius;     // halo angular size
+  uniform float uStarIntensity;  // 0 = day, 1 = night (GSAP 5 s transition)
+  uniform float uLaptopGlow;     // 0..1.5 blue ambient from laptop screen (GSAP 2 s)
 
   varying vec2 vUv;
 
-  // ── Hash for pseudo-random stars ─────────────────────────────────────────────
+  // ── Pseudo-random hash for star positions ─────────────────────────────────────
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
   }
 
-  float stars(vec2 uv, float scale) {
-    vec2 grid = floor(uv * scale);
-    vec2 jitter = vec2(hash(grid), hash(grid + 1.0)) * 0.8;
-    float dist = length(fract(uv * scale) - 0.5 - jitter + 0.5);
+  float starField(vec2 uv, float scale) {
+    vec2 grid  = floor(uv * scale);
+    vec2 local = fract(uv * scale) - 0.5;
+    vec2 jitter = vec2(hash(grid), hash(grid + 1.0)) * 0.7;
+    float dist  = length(local - jitter);
     float brightness = hash(grid + 42.0);
-    float twinkle = 0.7 + 0.3 * sin(uTime * 2.0 + brightness * 6.28);
-    return smoothstep(0.06, 0.0, dist) * brightness * twinkle;
+    // Twinkling: each star has an individual phase driven by brightness seed
+    float twinkle = 0.6 + 0.4 * sin(uTime * 2.0 + brightness * 6.28318);
+    return smoothstep(0.055, 0.0, dist) * brightness * twinkle;
   }
 
   void main() {
-    // ── Sky gradient ─────────────────────────────────────────────────────────
-    vec3 skyColor;
-    if (vUv.y > 0.5) {
-      skyColor = mix(uColorMid, uColorTop, (vUv.y - 0.5) * 2.0);
-    } else {
-      skyColor = mix(uColorBottom, uColorMid, vUv.y * 2.0);
-    }
+    // ── Interpolate between previous and current theme (GSAP proxy) ───────────
+    vec3 blendedBottom = mix(uPrevColorBottom, uColorBottom, uTransition);
+    vec3 blendedTop    = mix(uPrevColorTop,    uColorTop,    uTransition);
 
-    // ── Sun / Moon disc ──────────────────────────────────────────────────────
-    vec2 sunUv = uSunPosition * 0.5 + 0.5;
-    float sunDist = length(vUv - sunUv);
-    float sunDisc = smoothstep(uSunRadius, uSunRadius * 0.85, sunDist);
-    float sunGlow = smoothstep(uGlowRadius, uSunRadius, sunDist) * 0.4;
-    vec3 sunColor = mix(vec3(1.0, 0.9, 0.6), vec3(1.0, 1.0, 1.0), uStarIntensity);
+    // ── Sky gradient — powered-curve UV for a natural horizon glow ────────────
+    vec3 skyColor = mix(blendedBottom, blendedTop, pow(vUv.y, 0.6));
 
-    skyColor += sunColor * sunDisc;
-    skyColor += sunColor * sunGlow * (1.0 - uStarIntensity * 0.5);
+    // ── Sun / Moon disc + soft halo ───────────────────────────────────────────
+    vec2  sunUv = uSunPosition * 0.5 + 0.5;
+    float dist  = length(vUv - sunUv);
+    float disc  = smoothstep(uSunRadius, uSunRadius * 0.85, dist);
+    float glow  = smoothstep(uGlowRadius, uSunRadius, dist) * 0.45;
+    // Warm sun during day, cool moon at night
+    vec3 sunCol = mix(vec3(1.0, 0.85, 0.5), vec3(0.9, 0.95, 1.0), uStarIntensity);
+    skyColor += sunCol * (disc + glow * (1.0 - uStarIntensity * 0.6));
 
-    // ── Stars (night only) ───────────────────────────────────────────────────
-    float starField = (stars(vUv, 60.0) + stars(vUv, 120.0) * 0.5) * uStarIntensity;
-    skyColor += vec3(starField);
+    // ── Stars — fade in over 5 s (uStarIntensity driven by GSAP) ─────────────
+    float stars = (starField(vUv, 55.0) + starField(vUv, 110.0) * 0.5) * uStarIntensity;
+    skyColor += vec3(stars);
+
+    // ── Laptop blue glow on lower sky at night — GSAP 2 s ────────────────────
+    float laptopBlue = uLaptopGlow * smoothstep(0.5, 0.0, vUv.y) * 0.12;
+    skyColor += vec3(0.1, 0.3, 1.0) * laptopBlue;
 
     gl_FragColor = vec4(skyColor, 1.0);
   }

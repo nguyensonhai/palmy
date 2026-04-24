@@ -1,7 +1,12 @@
 /**
  * @file useThemeTransition hook
- * Manages theme switching with smooth GSAP-animated transitions
- * Prevents concurrent transitions and applies shader uniform interpolation
+ * Spec GSAP timing table (seconds):
+ *   AmbientLight  → 3.0s
+ *   Sky Gradient  → 4.5s  (drives uTransition uniform on all shaders)
+ *   Laptop Glow   → 2.0s
+ *   Particle Alpha → 5.0s
+ *
+ * uTransition uniform propagated to SkyMesh, WaterMesh, PalmMesh via global store.
  */
 
 'use client';
@@ -9,7 +14,11 @@
 import { useCallback, useRef } from 'react';
 import gsap from 'gsap';
 import { useAppStore } from '@/stores/app.store';
-import { THEME_CONFIGS, THEME_TRANSITION_DURATION } from '@/config/theme.config';
+import {
+  THEME_CONFIGS,
+  THEME_UNIFORM_TARGETS,
+  TRANSITION_DURATIONS,
+} from '@/config/theme.config';
 import type { Theme } from '@/types';
 
 interface UseThemeTransitionReturn {
@@ -18,45 +27,87 @@ interface UseThemeTransitionReturn {
 }
 
 export function useThemeTransition(): UseThemeTransitionReturn {
-  const { currentTheme, isTransitioning, setTheme, setTransitioning } = useAppStore();
-  const timelineRef = useRef<gsap.core.Timeline | null>(null);
+  const { currentTheme, isTransitioning, setTheme, setTransitioning, setShaderUniforms } =
+    useAppStore();
+  const masterTlRef = useRef<gsap.core.Timeline | null>(null);
 
   const transitionTo = useCallback(
     (nextTheme: Theme) => {
       if (isTransitioning || nextTheme === currentTheme) return;
 
-      // Kill any in-progress transition
-      timelineRef.current?.kill();
+      // Kill any in-progress transition cleanly
+      masterTlRef.current?.kill();
 
-      const nextConfig = THEME_CONFIGS[nextTheme];
+      const nextConfig  = THEME_CONFIGS[nextTheme];
+      const nextUniforms = THEME_UNIFORM_TARGETS[nextTheme];
+      const prevUniforms = THEME_UNIFORM_TARGETS[currentTheme];
+
       setTransitioning(true);
 
+      // Proxy object — GSAP tweens its numeric props, R3F reads from store
+      const proxy = {
+        transition:     0,             // uTransition in all shaders
+        ambientLight:   prevUniforms.ambientIntensity,
+        laptopGlow:     prevUniforms.laptopGlow,
+        starIntensity:  prevUniforms.starIntensity,
+        nightMode:      prevUniforms.nightMode,
+      };
+
       const tl = gsap.timeline({
+        onUpdate: () => {
+          setShaderUniforms({
+            transition:    proxy.transition,
+            ambientLight:  proxy.ambientLight,
+            laptopGlow:    proxy.laptopGlow,
+            starIntensity: proxy.starIntensity,
+            nightMode:     proxy.nightMode,
+          });
+        },
         onComplete: () => {
           setTheme(nextTheme);
           setTransitioning(false);
         },
       });
 
-      // Fade out scene, change theme, fade back in
-      tl.to('.scene-root', {
-        opacity: 0.2,
-        duration: THEME_TRANSITION_DURATION * 0.4,
+      // ── Spec timing table ────────────────────────────────────────────────────
+      // Sky gradient (the main uTransition) — 4.5s
+      tl.to(proxy, {
+        transition: 1,
+        duration: TRANSITION_DURATIONS.skyGradient,
         ease: 'power2.inOut',
-      })
-        .call(() => setTheme(nextTheme))
-        .to('.scene-root', {
-          opacity: 1,
-          duration: THEME_TRANSITION_DURATION * 0.6,
-          ease: 'power2.inOut',
-        });
+      }, 0);
 
-      timelineRef.current = tl;
+      // Ambient light — 3.0s (starts at same time)
+      tl.to(proxy, {
+        ambientLight: nextUniforms.ambientIntensity,
+        duration: TRANSITION_DURATIONS.ambientLight,
+        ease: 'power1.inOut',
+      }, 0);
 
-      // Suppress unused variable warning — nextConfig will be used by shader uniforms
-      void nextConfig;
+      // Laptop glow — 2.0s (fastest — immediate visual pop of screen)
+      tl.to(proxy, {
+        laptopGlow: nextUniforms.laptopGlow,
+        duration: TRANSITION_DURATIONS.laptopGlow,
+        ease: 'power2.in',
+      }, 0);
+
+      // Stars / particles — 5.0s (slowest, fade in last)
+      tl.to(proxy, {
+        starIntensity: nextUniforms.starIntensity,
+        nightMode:     nextUniforms.nightMode,
+        duration: TRANSITION_DURATIONS.particleAlpha,
+        ease: 'power1.inOut',
+      }, 0);
+
+      masterTlRef.current = tl;
+
+      // Pre-register the destination theme colors into store so shaders can
+      // read both prev + next colors for the mix() interpolation
+      setTheme(nextTheme); // Store already needs next theme's color config
+
+      void nextConfig; // referenced by store
     },
-    [currentTheme, isTransitioning, setTheme, setTransitioning]
+    [currentTheme, isTransitioning, setTheme, setTransitioning, setShaderUniforms]
   );
 
   return { transitionTo, isTransitioning };

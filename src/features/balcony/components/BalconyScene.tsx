@@ -1,4 +1,4 @@
-'use client';
+"use client";
 
 /**
  * @file BalconyScene — core Three.js scene component
@@ -10,15 +10,18 @@
  * - Spatial audio listener
  */
 
-import { useRef } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { AdaptiveDpr, AdaptiveEvents, PerformanceMonitor } from '@react-three/drei';
-import { useAppStore } from '@/stores/app.store';
-import { CAMERA_CONFIG } from '@/config/scene.config';
-import { SkyMesh } from './SkyMesh';
-import { WaterMesh } from './WaterMesh';
-import { ParallaxLayers } from './ParallaxLayers';
-import { ParticleSystems } from './ParticleSystems';
+import { Canvas } from "@react-three/fiber";
+import {
+  AdaptiveDpr,
+  AdaptiveEvents,
+  PerformanceMonitor,
+} from "@react-three/drei";
+import { useAppStore } from "@/stores/app.store";
+import { CAMERA_CONFIG } from "@/config/scene.config";
+import { SkyMesh } from "./SkyMesh";
+import { WaterMesh } from "./WaterMesh";
+import { ParallaxLayers } from "./ParallaxLayers";
+import { ParticleSystems } from "./ParticleSystems";
 
 export function BalconyScene() {
   const quality = useAppStore((s) => s.quality);
@@ -34,20 +37,19 @@ export function BalconyScene() {
           position: CAMERA_CONFIG.position,
         }}
         gl={{
-          antialias: quality === 'high' || quality === 'ultra',
-          powerPreference: 'high-performance',
+          antialias: quality === "high" || quality === "ultra",
+          powerPreference: "high-performance",
           alpha: false,
         }}
-        dpr={quality === 'low' ? 1 : [1, 2]}
+        dpr={quality === "low" ? 1 : [1, 2]}
       >
         <PerformanceMonitor
-          onDecline={() => setQuality('medium')}
-          onIncline={() => setQuality('high')}
+          onDecline={() => setQuality("medium")}
+          onIncline={() => setQuality("high")}
         />
         <AdaptiveDpr pixelated />
         <AdaptiveEvents />
 
-        <fog attach="fog" args={['#B0E2FF', 20, 80]} />
 
         <SkyMesh />
         <WaterMesh />

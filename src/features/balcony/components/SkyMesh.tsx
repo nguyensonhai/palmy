@@ -7,7 +7,7 @@
  * Spec: uTransition blends between prev and current theme colors.
  */
 
-import { useRef, useMemo } from 'react';
+import { useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useAppStore, selectTheme, selectPrevTheme, selectShaderUniforms } from '@/stores/app.store';
@@ -22,32 +22,29 @@ export function SkyMesh() {
   const curConfig  = THEME_CONFIGS[theme];
   const prevConfig = THEME_CONFIGS[prevTheme];
 
-  const uniforms = useMemo(() => ({
+  // useState initializer: object created once, stable reference across renders.
+  // Nested .value mutations in useFrame are allowed — only state reference
+  // replacement is off-limits (react-hooks/immutability).
+  const [uniforms] = useState(() => ({
     uTime:            { value: 0 },
-    // Current theme colors
     uColorBottom:     { value: new THREE.Color(curConfig.skyGradient[0]) },
     uColorTop:        { value: new THREE.Color(curConfig.skyGradient[2]) },
-    // Previous theme colors (for mix() interpolation)
     uPrevColorBottom: { value: new THREE.Color(prevConfig.skyGradient[0]) },
     uPrevColorTop:    { value: new THREE.Color(prevConfig.skyGradient[2]) },
-    // GSAP-driven uniforms
     uTransition:      { value: 1.0 },
     uStarIntensity:   { value: 0.0 },
     uLaptopGlow:      { value: 0.0 },
-    // Sun position
     uSunPosition:     { value: new THREE.Vector2(0.5, 0.72) },
     uSunRadius:       { value: 0.035 },
     uGlowRadius:      { value: 0.14 },
-  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  }));
 
-  // Sync uniforms from store (updated by GSAP each frame)
   useFrame(({ clock }) => {
     uniforms.uTime.value          = clock.getElapsedTime();
     uniforms.uTransition.value    = uniforms_s.transition;
     uniforms.uStarIntensity.value = uniforms_s.starIntensity;
     uniforms.uLaptopGlow.value    = uniforms_s.laptopGlow;
 
-    // Push current theme colors
     uniforms.uColorBottom.value.set(curConfig.skyGradient[0]);
     uniforms.uColorTop.value.set(curConfig.skyGradient[2]);
     uniforms.uPrevColorBottom.value.set(prevConfig.skyGradient[0]);

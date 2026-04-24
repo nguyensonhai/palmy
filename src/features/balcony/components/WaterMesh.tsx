@@ -8,7 +8,7 @@
  * uTransition blends water colors between theme states, matching the sky shader timeline.
  */
 
-import { useMemo } from 'react';
+import { useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useAppStore, selectTheme, selectPrevTheme, selectShaderUniforms } from '@/stores/app.store';
@@ -46,18 +46,20 @@ export function WaterMesh() {
   const cur  = WATER_THEME[theme]     ?? WATER_THEME.day;
   const prev = WATER_THEME[prevTheme] ?? WATER_THEME.day;
 
-  const uniforms = useMemo(() => ({
-    uTime:               { value: 0 },
-    uWaveAmplitude:      { value: 3.5 },
-    uWaveSpeed:          { value: 0.9 },
-    uShininess:          { value: 24.0 },
-    uSunDirection:       { value: new THREE.Vector3(...cur.sunDir).normalize() },
-    uWaterColor:         { value: new THREE.Color(cur.water) },
-    uReflectionColor:    { value: new THREE.Color(cur.reflection) },
+  // useState initializer: object created once, stable reference across renders.
+  // Nested .value mutations in useFrame are allowed.
+  const [uniforms] = useState(() => ({
+    uTime:                { value: 0 },
+    uWaveAmplitude:       { value: 3.5 },
+    uWaveSpeed:           { value: 0.9 },
+    uShininess:           { value: 24.0 },
+    uSunDirection:        { value: new THREE.Vector3(...cur.sunDir).normalize() },
+    uWaterColor:          { value: new THREE.Color(cur.water) },
+    uReflectionColor:     { value: new THREE.Color(cur.reflection) },
     uPrevWaterColor:      { value: new THREE.Color(prev.water) },
     uPrevReflectionColor: { value: new THREE.Color(prev.reflection) },
-    uTransition:         { value: 1.0 },
-  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+    uTransition:          { value: 1.0 },
+  }));
 
   useFrame(({ clock }) => {
     uniforms.uTime.value       = clock.getElapsedTime();
@@ -72,7 +74,7 @@ export function WaterMesh() {
   });
 
   return (
-    <mesh position={[0, -100, -30]} rotation={[-Math.PI * 0.04, 0, 0]}>
+    <mesh position={[0, -120, 20]} rotation={[-Math.PI * 0.35, 0, 0]}>
       {/* Higher segment count on X for smooth wave silhouette */}
       <planeGeometry args={[600, 160, 48, 12]} />
       <shaderMaterial

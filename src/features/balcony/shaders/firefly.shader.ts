@@ -34,7 +34,8 @@ export const fireflyVertexShader = /* glsl */ `
 `;
 
 export const fireflyFragmentShader = /* glsl */ `
-  uniform vec3 uColor; // warm yellow-green e.g. #AAFF66
+  uniform vec3  uColor;   // warm yellow-green e.g. #AAFF66
+  uniform float uOpacity; // GSAP starIntensity fade — set each frame from JS
 
   varying float vGlow;
 
@@ -47,6 +48,6 @@ export const fireflyFragmentShader = /* glsl */ `
 
     if (strength < 0.01) discard;
 
-    gl_FragColor = vec4(uColor, strength * vGlow);
+    gl_FragColor = vec4(uColor, strength * vGlow * uOpacity);
   }
 `;

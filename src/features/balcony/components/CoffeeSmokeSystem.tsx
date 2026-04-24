@@ -8,7 +8,7 @@
  * - Life-cycle: particles scale up and fade out as they rise
  */
 
-import { useMemo, useRef } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { SMOKE_CONFIG } from '@/config/scene.config';
@@ -16,30 +16,42 @@ import { smokeVertexShader, smokeFragmentShader } from '../shaders/smoke.shader'
 
 const COUNT = SMOKE_CONFIG.particleCount;
 
+// ─── Particle data factory ────────────────────────────────────────────────────
+
+interface SmokeData {
+  offsets: Float32Array;
+  scales:  Float32Array;
+}
+
+function createSmokeData(): SmokeData {
+  const offsets = new Float32Array(COUNT);
+  const scales  = new Float32Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    offsets[i] = Math.random();
+    scales[i]  = Math.random();
+  }
+  return { offsets, scales };
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
 export function CoffeeSmokeSystem() {
   const meshRef = useRef<THREE.Mesh>(null);
 
-  // Per-particle random attributes — baked once at mount
-  const { offsets, scales } = useMemo(() => {
-    const offsets = new Float32Array(COUNT);
-    const scales  = new Float32Array(COUNT);
-    for (let i = 0; i < COUNT; i++) {
-      offsets[i] = Math.random();
-      scales[i]  = Math.random();
-    }
-    return { offsets, scales };
-  }, []);
+  // useState lazy initializer — Math.random() lives outside render path
+  const [{ offsets, scales }] = useState(createSmokeData);
 
-  const uniforms = useMemo(() => ({
+  // useState initializer: object created once, stable reference across renders.
+  const [uniforms] = useState(() => ({
     uTime:           { value: 0 },
     uWindTurbulence: { value: SMOKE_CONFIG.windTurbulence },
     uSmokeColor:     { value: new THREE.Color(SMOKE_CONFIG.color) },
     uSmokeTex:       { value: null as THREE.Texture | null },
-  }), []);
+  }));
 
-  // Load soft radial-gradient smoke puff texture (white on black, used as alpha mask)
-  useMemo(() => {
-    new THREE.TextureLoader().load('/textures/sprites/smoke-puff.png', (tex) => {
+  useEffect(() => {
+    const loader = new THREE.TextureLoader();
+    loader.load('/textures/sprites/smoke-puff.png', (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       uniforms.uSmokeTex.value = tex;
     });
